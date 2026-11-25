@@ -1,0 +1,313 @@
+/* vLLM base-vs-PR EAGLE-3 demo — frontend logic */
+
+const SIDES = ["base", "pr"];
+
+// Per-side state
+const state = {};
+for (const s of SIDES) {
+  state[s] = {
+    ctxText: null,       // story text (8k or 16k), or null
+    ctxSize: null,       // "8k" or "16k"
+    busy: false,         // request in flight
+    messages: [],         // chat history for this side
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+function $(id) { return document.getElementById(id); }
+
+function fmtMs(ms) {
+  if (ms == null) return "—";
+  if (ms < 1000) return ms.toFixed(0) + " ms";
+  return (ms / 1000).toFixed(2) + " s";
+}
+
+function addMsg(side, role, text) {
+  const chat = $(`chat-${side}`);
+  const div = document.createElement("div");
+  div.className = `msg ${role}`;
+  div.innerHTML = `<span class="role">${role === "user" ? "You" : "Assistant"}</span>`;
+  const body = document.createElement("span");
+  body.className = "msg-body";
+  body.textContent = text;
+  div.appendChild(body);
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  return body;
+}
+
+function setMetric(side, key, val, cls) {
+  const el = $(`${key}-${side}`);
+  el.textContent = val;
+  el.className = "val" + (cls ? " " + cls : "");
+}
+
+function resetMetrics(side) {
+  setMetric(side, "ttft", "—");
+  setMetric(side, "tpot", "—");
+  setMetric(side, "e2el", "—");
+  setMetric(side, "tok", "0");
+}
+
+function resetPanel(side) {
+  $(`chat-${side}`).innerHTML = "";
+  resetMetrics(side);
+  state[side].messages = [];
+  state[side].ctxText = null;
+  state[side].ctxSize = null;
+  state[side].busy = false;
+  $(`ctx-indicator-${side}`).classList.add("hidden");
+  $(`addCtx8-${side}`).classList.remove("active");
+  $(`addCtx16-${side}`).classList.remove("active");
+  $(`addCtx8-${side}`).textContent = "📄 +8k";
+  $(`addCtx16-${side}`).textContent = "📄 +16k";
+  $(`send-${side}`).disabled = false;
+  $(`msg-${side}`).value = "";
+  $(`charCount-${side}`).textContent = "0 / 4000";
+}
+
+// ---------------------------------------------------------------------------
+// Send a chat request to one side (streaming)
+// ---------------------------------------------------------------------------
+async function sendRequest(side) {
+  if (state[side].busy) return;
+  state[side].busy = true;
+  $(`send-${side}`).disabled = true;
+
+  const userText = $(`msg-${side}`).value.trim();
+  const maxTok = parseInt($(`maxTok-${side}`).value) || 1024;
+
+  if (!userText && !state[side].ctxText) {
+    state[side].busy = false;
+    $(`send-${side}`).disabled = false;
+    return;
+  }
+
+  // Build messages
+  const messages = [];
+  if (state[side].ctxText) {
+    messages.push({ role: "system", content: state[side].ctxText });
+  }
+  if (userText) {
+    messages.push({ role: "user", content: userText });
+  }
+  // Keep a minimal history
+  state[side].messages.push(...messages);
+
+  // Show user message in chat
+  addMsg(side, "user", userText || "(10k context only)");
+  if (state[side].ctxText) {
+    const ctxPrev = document.createElement("div");
+    ctxPrev.className = "ctx-preview";
+    ctxPrev.textContent = `📄 [~10k context attached: ${state[side].ctxText.slice(0, 80)}…]`;
+    $(`chat-${side}`).appendChild(ctxPrev);
+  }
+
+  // Clear input
+  $(`msg-${side}`).value = "";
+  $(`charCount-${side}`).textContent = "0 / 4000";
+
+  // Timing
+  const t0 = performance.now();
+  let firstTokenTime = null;
+  let tokenCount = 0;
+  let trueTokenCount = 0; // from server usage stats (true token count)
+  let assistantBody = null;
+
+  // Placeholder assistant message
+  assistantBody = addMsg(side, "assistant", "…");
+
+  try {
+    const resp = await fetch(`/chat/${side}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages, max_tokens: maxTok }),
+    });
+
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      // Parse SSE lines
+      const lines = buffer.split("\n");
+      buffer = lines.pop(); // keep incomplete line in buffer
+
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const data = line.slice(6).trim();
+        if (data === "[DONE]") continue;
+        try {
+          const obj = JSON.parse(data);
+
+          // Server-side error (e.g. vLLM unreachable, timeout)
+          if (obj.error) {
+            assistantBody.textContent = `(error: ${obj.error})`;
+            continue;
+          }
+
+          // True token count from server usage stats (final chunk)
+          if (obj.usage) {
+            trueTokenCount = obj.usage.completion_tokens || 0;
+            if (trueTokenCount > 0) {
+              setMetric(side, "tok", String(trueTokenCount));
+            }
+            continue;
+          }
+
+          const text = obj.text || "";
+          if (!text) continue;
+
+          if (firstTokenTime === null) {
+            firstTokenTime = performance.now();
+            setMetric(side, "ttft", fmtMs(firstTokenTime - t0));
+          }
+
+          // Use server-side tokenizer count when available
+          if (obj.tokens) {
+            tokenCount = obj.tokens;
+          } else {
+            tokenCount++;
+          }
+          setMetric(side, "tok", String(tokenCount));
+
+          // Update assistant message
+          assistantBody.textContent = (assistantBody.textContent === "…" ? "" : assistantBody.textContent) + text;
+          $(`chat-${side}`).scrollTop = $(`chat-${side}`).scrollHeight;
+
+          // Live TPOT
+          if (tokenCount > 1 && firstTokenTime) {
+            const now = performance.now();
+            const tpot = (now - firstTokenTime) / (tokenCount - 1);
+            setMetric(side, "tpot", fmtMs(tpot));
+          }
+        } catch (_) { /* ignore parse errors */ }
+      }
+    }
+  } catch (e) {
+    assistantBody.textContent = `(error: ${e.message})`;
+  }
+
+  const tEnd = performance.now();
+  setMetric(side, "e2el", fmtMs(tEnd - t0));
+  // Use true token count from usage stats when available (chunks batch multiple tokens)
+  const finalTokCount = trueTokenCount > 0 ? trueTokenCount : tokenCount;
+  if (finalTokCount > 1 && firstTokenTime) {
+    const tpot = (tEnd - firstTokenTime) / (finalTokCount - 1);
+    setMetric(side, "tpot", fmtMs(tpot));
+  }
+
+  state[side].busy = false;
+  $(`send-${side}`).disabled = false;
+}
+
+// ---------------------------------------------------------------------------
+// Send both at the same time
+// ---------------------------------------------------------------------------
+function sendBoth() {
+  // Enable both sends, fire simultaneously
+  $(`send-base`).disabled = false;
+  $(`send-pr`).disabled = false;
+  sendRequest("base");
+  sendRequest("pr");
+}
+
+// ---------------------------------------------------------------------------
+// Add context (8k or 16k)
+// ---------------------------------------------------------------------------
+async function addContext(side, size) {
+  const btn = $(`addCtx${size === "8k" ? "8" : "16"}-${side}`);
+  btn.disabled = true;
+  btn.textContent = "Loading…";
+  try {
+    const resp = await fetch(`/story/${size}`);
+    const data = await resp.json();
+    if (data.error) throw new Error(data.error);
+    state[side].ctxText = data.text;
+    state[side].ctxSize = size;
+    $(`ctx-indicator-${side}`).classList.remove("hidden");
+    $(`ctx-indicator-${side}`).textContent = `📄 ~${size} context attached`;
+    btn.classList.add("active");
+    btn.textContent = `📄 ${size} ✓`;
+  } catch (e) {
+    alert(`Failed to load story: ${e.message}`);
+  }
+  btn.disabled = false;
+}
+
+// ---------------------------------------------------------------------------
+// Dummy load controls
+// ---------------------------------------------------------------------------
+async function toggleLoad(side, start) {
+  const n = parseInt($(`loadN-${side}`).value) || 8;
+  const url = `/load/${side}/${start ? "start" : "stop"}`;
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: start ? JSON.stringify({ n }) : "{}",
+    });
+    const data = await resp.json();
+    updateLoadStatus(side, data);
+  } catch (e) {
+    alert(`Load control error: ${e.message}`);
+  }
+}
+
+function updateLoadStatus(side, data) {
+  const statusEl = $(`loadStatus-${side}`);
+  const startBtn = $(`loadStart-${side}`);
+  const stopBtn = $(`loadStop-${side}`);
+  if (data.running) {
+    statusEl.textContent = `🔥 ${data.count} reqs running`;
+    statusEl.className = "load-status active";
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+  } else {
+    statusEl.textContent = "idle";
+    statusEl.className = "load-status";
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Wire up event listeners
+// ---------------------------------------------------------------------------
+for (const side of SIDES) {
+  // Send
+  $(`send-${side}`).addEventListener("click", () => sendRequest(side));
+  $(`msg-${side}`).addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendRequest(side);
+    }
+  });
+
+  // Clear
+  $(`clear-${side}`).addEventListener("click", () => resetPanel(side));
+
+  // Add context
+  $(`addCtx8-${side}`).addEventListener("click", () => addContext(side, "8k"));
+  $(`addCtx16-${side}`).addEventListener("click", () => addContext(side, "16k"));
+
+  // Load start/stop
+  $(`loadStart-${side}`).addEventListener("click", () => toggleLoad(side, true));
+  $(`loadStop-${side}`).addEventListener("click", () => toggleLoad(side, false));
+
+  // Char counter
+  $(`msg-${side}`).addEventListener("input", () => {
+    $(`charCount-${side}`).textContent = `${($(`msg-${side}`).value.length)} / 4000`;
+  });
+}
+
+// Send both
+$("sendBothBtn").addEventListener("click", sendBoth);

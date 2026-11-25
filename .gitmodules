@@ -1,0 +1,8 @@
+[submodule "vllm_base"]
+	path = vllm_base
+	url = https://github.com/vllm-project/vllm.git
+	branch = releases/v0.34.0
+[submodule "vllm_pr"]
+	path = vllm_pr
+	url = https://github.com/MichaelLapshin/vllm-mlapshin.git
+	branch = mlapshin/num-spec-tokens-prefill-load

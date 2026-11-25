@@ -1,0 +1,41 @@
+# Parameterized vLLM Docker image.
+# Build with:  docker build --build-arg SOURCE_DIR=vllm_base -t demo-vllm-base .
+#              docker build --build-arg SOURCE_DIR=vllm_pr   -t demo-vllm-pr   .
+#
+# Uses the official vllm-openai image (torch 2.14 / CUDA) as base and
+# pip-installs the local precompiled source tree on top (no CUDA rebuild).
+
+ARG SOURCE_DIR=vllm_base
+
+FROM vllm/vllm-openai:latest AS build
+
+# Re-declare the build arg for use inside this stage
+ARG SOURCE_DIR
+
+# Remove the pip-installed vllm so our local tree takes precedence
+RUN pip uninstall -y vllm
+
+# Copy the local vLLM source tree
+COPY ${SOURCE_DIR}/ /opt/vllm-src/
+
+# Install using precompiled kernels (no CUDA rebuild)
+# Non-editable install so we can delete the source tree afterwards.
+# Do NOT pipe output — we need pip's real exit code to fail the build.
+# SETUPTOOLS_SCM_PRETEND_VERSION: .git/ is excluded via .dockerignore,
+# so setuptools-scm can't detect the version. Pretend a version.
+RUN cd /opt/vllm-src && \
+    VLLM_USE_PRECOMPILED=1 VLLM_TARGET_DEVICE=cuda \
+    SETUPTOOLS_SCM_PRETEND_VERSION=0.34.0 \
+    pip install .
+
+# Verify the vllm package is installed (avoid `vllm --version` which
+# triggers CUDA device init and fails in a GPU-less build environment)
+RUN python3 -c "import vllm; print('vllm', vllm.__version__)"
+
+# Clean up source tree (no longer needed after non-editable install)
+RUN rm -rf /opt/vllm-src
+
+# Use the vllm CLI entry point directly to bypass any console-script issues.
+# The compose file provides the subcommand args (e.g. ["serve", "Qwen/Qwen3-8B", ...])
+ENTRYPOINT ["python3", "-c", "from vllm.entrypoints.cli.main import main; main()"]
+CMD ["serve", "--help"]

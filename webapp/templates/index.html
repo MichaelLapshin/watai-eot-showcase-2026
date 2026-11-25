@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>vLLM base vs PR — EAGLE-3 TTFT Demo</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header>
+  <h1>vLLM <span class="base-tag">base</span> vs <span class="pr-tag">PR #66226</span> — EAGLE-3 Speculative Decoding</h1>
+  <p class="subtitle">
+    Both engines: Qwen/Qwen3-8B + EAGLE-3 (7 spec tokens). PR side uses
+    <code>num_speculative_tokens_under_prefill_load=4</code>.
+    Start dummy load, send a request (optionally with ~8k or ~16k context), and compare TTFT / TPOT / E2EL.
+  </p>
+</header>
+
+<div class="send-both-bar">
+  <button id="sendBothBtn" class="btn btn-primary btn-lg">🚀 Send Both at the Same Time</button>
+</div>
+
+<main class="grid">
+  <!-- LEFT: vllm_base -->
+  <section class="panel" id="panel-base">
+    <h2><span class="base-tag">vllm_base</span> <small>(:8001, no PR flag)</small></h2>
+
+    <div class="load-controls">
+      <label>Dummy load requests:
+        <input type="number" id="loadN-base" value="32" min="1" max="256" />
+      </label>
+      <button id="loadStart-base" class="btn btn-load">▶ Start Load</button>
+      <button id="loadStop-base" class="btn btn-load-stop" disabled>■ Stop Load</button>
+      <span id="loadStatus-base" class="load-status">idle</span>
+    </div>
+
+    <div class="chat-area" id="chat-base"></div>
+
+    <div class="metrics" id="metrics-base">
+      <div class="metric"><span class="label">TTFT</span><span class="val" id="ttft-base">—</span></div>
+      <div class="metric"><span class="label">TPOT</span><span class="val" id="tpot-base">—</span></div>
+      <div class="metric"><span class="label">E2EL</span><span class="val" id="e2el-base">—</span></div>
+      <div class="metric"><span class="label">Tokens</span><span class="val" id="tok-base">0</span></div>
+    </div>
+
+    <div class="input-row">
+      <button id="addCtx8-base" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k</button>
+      <button id="addCtx16-base" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k</button>
+      <input type="number" id="maxTok-base" value="256" min="1" max="4096" title="Output tokens" />
+      <textarea id="msg-base" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
+      <button id="send-base" class="btn btn-send">Send</button>
+      <button id="clear-base" class="btn btn-clear">Clear</button>
+    </div>
+    <div class="input-meta"><span id="charCount-base" class="char-count">0 / 4000</span></div>
+    <div id="ctx-indicator-base" class="ctx-indicator hidden">📄 context attached</div>
+  </section>
+
+  <!-- RIGHT: vllm_pr -->
+  <section class="panel" id="panel-pr">
+    <h2><span class="pr-tag">vllm_pr</span> <small>(:8002, + under_prefill_load=4)</small></h2>
+
+    <div class="load-controls">
+      <label>Dummy load requests:
+        <input type="number" id="loadN-pr" value="32" min="1" max="256" />
+      </label>
+      <button id="loadStart-pr" class="btn btn-load">▶ Start Load</button>
+      <button id="loadStop-pr" class="btn btn-load-stop" disabled>■ Stop Load</button>
+      <span id="loadStatus-pr" class="load-status">idle</span>
+    </div>
+
+    <div class="chat-area" id="chat-pr"></div>
+
+    <div class="metrics" id="metrics-pr">
+      <div class="metric"><span class="label">TTFT</span><span class="val" id="ttft-pr">—</span></div>
+      <div class="metric"><span class="label">TPOT</span><span class="val" id="tpot-pr">—</span></div>
+      <div class="metric"><span class="label">E2EL</span><span class="val" id="e2el-pr">—</span></div>
+      <div class="metric"><span class="label">Tokens</span><span class="val" id="tok-pr">0</span></div>
+    </div>
+
+    <div class="input-row">
+      <button id="addCtx8-pr" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k</button>
+      <button id="addCtx16-pr" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k</button>
+      <input type="number" id="maxTok-pr" value="256" min="1" max="4096" title="Output tokens" />
+      <textarea id="msg-pr" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
+      <button id="send-pr" class="btn btn-send">Send</button>
+      <button id="clear-pr" class="btn btn-clear">Clear</button>
+    </div>
+    <div class="input-meta"><span id="charCount-pr" class="char-count">0 / 4000</span></div>
+    <div id="ctx-indicator-pr" class="ctx-indicator hidden">📄 context attached</div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

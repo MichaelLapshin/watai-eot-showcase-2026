@@ -1,0 +1,30 @@
+name: watai_eot
+channels:
+  - conda-forge
+  - nvidia
+  - defaults
+dependencies:
+  - python=3.12
+  - ccache
+  - gxx
+  - gxx_linux-64
+  - gcc_linux-64
+  - make
+  - gperftools
+  - intel-openmp
+  - nsight-compute
+  - cuda-toolkit
+  - cuda-nvcc
+  - huggingface_hub
+  - ffmpeg
+  - pip
+  # - pip:
+  #   - -r wxslcey_vllm_vsd_cuda_graph_v0.32.0/requirements/build/cuda.txt
+  #   - -r wxslcey_vllm_vsd_cuda_graph_v0.32.0/requirements/cuda.txt
+variables:
+  VLLM_TARGET_DEVICE: cuda
+  VLLM_USE_PRECOMPILED: 1 # Don't recompile kernels
+  # PYTHONPATH: ./wxslcey_vllm_vsd_cuda_graph_v0.32.0 # Declare library path
+  VLLM_USE_DEEP_GEMM: 0 # Disable MoE optimization (requires deep_gemm compilation otherwise)
+
+# NOTE: Python path and vllm implementation should now be a subdir.

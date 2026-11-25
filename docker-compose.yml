@@ -1,0 +1,129 @@
+services:
+  vllm_base:
+    image: demo-vllm-base:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.vllm
+      args:
+        SOURCE_DIR: vllm_base
+    container_name: vllm_base
+    ports:
+      - "8001:8001"
+    volumes:
+      - ${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface
+    environment:
+      - VLLM_USE_PRECOMPILED=1
+      - HF_HOME=/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    shm_size: "16gb"
+    ipc: host
+    command:
+      - serve
+      - Qwen/Qwen3-8B-FP8
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+      - --enforce-eager
+      - --max-num-seqs
+      - "128"
+      - --max-model-len
+      - "20000"
+      - --max-num-batched-tokens
+      - "256"
+      - --no-enable-prefix-caching
+      - --gpu-memory-utilization
+      - "0.45"
+      - --speculative-config
+      - '{"model": "RedHatAI/Qwen3-8B-speculator.dflash", "num_speculative_tokens": 15, "method": "dflash"}'
+      # - '{"model": "RedHatAI/Qwen3-8B-speculator.eagle3", "num_speculative_tokens": 7, "method": "eagle3"}'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  vllm_pr:
+    image: demo-vllm-pr:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.vllm
+      args:
+        SOURCE_DIR: vllm_pr
+    container_name: vllm_pr
+    ports:
+      - "8002:8002"
+    volumes:
+      - ${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface
+    environment:
+      - VLLM_USE_PRECOMPILED=1
+      - HF_HOME=/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    shm_size: "16gb"
+    ipc: host
+    depends_on:
+      vllm_base:
+        condition: service_healthy
+    command:
+      - serve
+      - Qwen/Qwen3-8B-FP8
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8002"
+      - --enforce-eager
+      - --max-num-seqs
+      - "128"
+      - --max-model-len
+      - "20000"
+      - --max-num-batched-tokens
+      - "256"
+      - --no-enable-prefix-caching
+      - --gpu-memory-utilization
+      - "0.45"
+      - --speculative-config
+      - '{"model": "RedHatAI/Qwen3-8B-speculator.dflash", "num_speculative_tokens": 15, "num_speculative_tokens_under_prefill_load": 4, "method": "dflash"}'
+      # - '{"model": "RedHatAI/Qwen3-8B-speculator.eagle3", "num_speculative_tokens": 7, "num_speculative_tokens_under_prefill_load": 4, "method": "eagle3"}'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  webapp:
+    build:
+      context: ./webapp
+      dockerfile: Dockerfile
+    container_name: demo_webapp
+    ports:
+      - "8080:8080"
+    environment:
+      - VLLM_BASE_URL=http://vllm_base:8001
+      - VLLM_PR_URL=http://vllm_pr:8002
+    depends_on:
+      vllm_base:
+        condition: service_healthy
+      vllm_pr:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices: []
+
+networks:
+  default:
+    name: demo_net

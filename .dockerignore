@@ -1,0 +1,48 @@
+# Keep the Docker build context small.
+# The vLLM image build only needs ONE source tree (selected by SOURCE_DIR arg),
+# so exclude the other one and all VCS/build artifacts.
+
+# VCS
+.git/
+.gitmodules
+
+# Exclude the other vLLM source tree (only one is needed per build)
+# Both are included by default; the Dockerfile COPYs only ${SOURCE_DIR}
+# but Docker sends the whole context. We can't conditionally exclude,
+# so we just exclude the heaviest subdirs that aren't needed:
+
+# Python caches
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+*.egg-info/
+
+# Build artifacts
+build/
+dist/
+
+# Tests (not needed for the image)
+vllm_base/tests/
+vllm_pr/tests/
+
+# Docs
+vllm_base/docs/
+vllm_pr/docs/
+
+# Benchmarks
+vllm_base/benchmarks/
+vllm_pr/benchmarks/
+
+# Rust (not needed for precompiled install)
+vllm_base/rust/
+vllm_pr/rust/
+
+# Webapp (built separately)
+webapp/
+
+# Misc
+*.md
+!README.md
+conda_env_gpu.yaml
+docker-compose.yml
+Dockerfile.vllm
