@@ -17,6 +17,7 @@ VLLM_BASE_URL / VLLM_PR_URL env vars.
 import asyncio
 import json
 import os
+import random
 import threading
 import time
 import uuid
@@ -51,6 +52,11 @@ SIDES = {
     "base": os.environ.get("VLLM_BASE_URL", "http://vllm_base:8001"),
     "pr": os.environ.get("VLLM_PR_URL", "http://vllm_pr:8002"),
 }
+
+# Dummy-load request shape and how often finished requests are replaced.
+LOAD_MIN_TOKENS = 1024
+LOAD_MAX_TOKENS = 4096
+LOAD_POLL_INTERVAL_S = 0.02
 
 # Load-generator state per side. "stop" is the threading.Event of the current
 # run (None if never started). All reads/writes of start/stop go through
@@ -149,12 +155,18 @@ def chat(side: str):
 # Dummy load generator
 # ---------------------------------------------------------------------------
 async def _dummy_request(client: httpx.AsyncClient, url: str) -> None:
-    """Issue one dummy chat request: 1 input token, min 1024 output tokens."""
+    """Issue one dummy chat request: short prompt, random fixed output length.
+
+    The length is drawn per request so the in-flight requests finish at
+    different times; with a fixed length they would finish and refill in waves,
+    and the number of running decodes would swing around the target.
+    """
+    num_tokens = random.randint(LOAD_MIN_TOKENS, LOAD_MAX_TOKENS)
     payload = {
         "model": "Qwen/Qwen3-8B-FP8",
         "messages": [{"role": "user", "content": "hi"}],
-        "max_tokens": 1024,
-        "min_tokens": 1024,
+        "max_tokens": num_tokens,
+        "min_tokens": num_tokens,
         "temperature": 0.0,
         "stream": True,
     }
@@ -185,8 +197,8 @@ async def _load_loop(side: str, n: int, stop: threading.Event) -> None:
                     t = asyncio.create_task(_dummy_request(client, url))
                     active.add(t)
                     t.add_done_callback(active.discard)
-                # Yield control so finished tasks can be reaped
-                await asyncio.sleep(0.2)
+                # Yield control so finished tasks can be reaped and replaced
+                await asyncio.sleep(LOAD_POLL_INTERVAL_S)
     finally:
         # Only cancel in-flight requests when stopping; wait for the
         # cancellations so the upstream connections are really closed.

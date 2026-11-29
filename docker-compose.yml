@@ -16,6 +16,17 @@ x-vllm-healthcheck: &vllm-healthcheck
   retries: 30
   start_period: 600s
 
+# Identical CPU/RAM for both engines so a TTFT difference isn't a resource
+# difference. `cpus` is a CFS quota (6 logical CPUs of the host's 16), not core
+# pinning: Docker here is rootless and the user's systemd doesn't delegate the
+# `cpuset` controller, so `cpuset:` would be silently ignored. The quota is
+# sized well above what an eager-mode engine uses so it doesn't throttle.
+# memswap_limit == mem_limit disables swap so memory pressure can't skew timing.
+x-vllm-resources: &vllm-resources
+  cpus: 6
+  mem_limit: 16g
+  memswap_limit: 16g
+
 services:
   vllm_base:
     image: demo-vllm-base:latest
@@ -27,6 +38,7 @@ services:
     container_name: vllm_base
     restart: unless-stopped
     logging: *default-logging
+    <<: *vllm-resources
     ports:
       - "8001:8001"
     volumes:
@@ -77,6 +89,7 @@ services:
     container_name: vllm_pr
     restart: unless-stopped
     logging: *default-logging
+    <<: *vllm-resources
     ports:
       - "8002:8002"
     volumes:
@@ -129,6 +142,9 @@ services:
     container_name: demo_webapp
     restart: unless-stopped
     logging: *default-logging
+    cpus: 2
+    mem_limit: 4g
+    memswap_limit: 4g
     ports:
       - "8080:8080"
     volumes:
