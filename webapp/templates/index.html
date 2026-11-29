@@ -3,34 +3,60 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>vLLM base vs PR — EAGLE-3 TTFT Demo</title>
+<title>vLLM DFlash — Speculative Decoding Demo</title>
 <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
 <header>
-  <h1>vLLM <span class="base-tag">base</span> vs <span class="pr-tag">PR #66226</span> — EAGLE-3 Speculative Decoding</h1>
+  <h1>vLLM <span class="base-tag">v0.34.0</span> vs <span class="pr-tag">Draft Less, Prefill More</span> — DFlash Speculative Decoding</h1>
   <p class="subtitle">
-    Both engines: Qwen/Qwen3-8B + EAGLE-3 (7 spec tokens). PR side uses
+    Both engines: <code>Qwen/Qwen3-8B-FP8</code> + <code>RedHatAI/Qwen3-8B-speculator.dflash</code>
+    (DFlash, 15 spec tokens). The PR side uses
     <code>num_speculative_tokens_under_prefill_load=4</code>.
-    Start dummy load, send a request (optionally with ~8k or ~16k context), and compare TTFT / TPOT / E2EL.
+    Start dummy load, send a request (optionally with ~16k context), and compare TTFT / TPOT / E2EL.
   </p>
 </header>
 
 <div class="send-both-bar">
-  <button id="sendBothBtn" class="btn btn-primary btn-lg">🚀 Send Both at the Same Time</button>
+  <button id="sendBothBtn" class="btn btn-primary btn-lg">🚀&ensp;Send Both at the Same Time</button>
 </div>
 
 <main class="grid">
   <!-- LEFT: vllm_base -->
-  <section class="panel" id="panel-base">
-    <h2><span class="base-tag">vllm_base</span> <small>(:8001, no PR flag)</small></h2>
+  <section class="panel panel-base" id="panel-base">
+    <div class="panel-header">
+      <h2><span class="base-tag">vLLM v0.34.0</span></h2>
+      <span class="panel-badge badge-base">Baseline</span>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-row">
+        <span class="info-label">Method</span>
+        <span class="info-value">DFlash</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">Target model</span>
+        <span class="info-value mono">Qwen/Qwen3-8B-FP8</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">Draft model</span>
+        <span class="info-value mono">RedHatAI/Qwen3-8B-speculator.dflash</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">num-spec-tokens</span>
+        <span class="info-value">15</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">num-spec-tokens-under-prefill</span>
+        <span class="info-value muted">— (not set)</span>
+      </div>
+    </div>
 
     <div class="load-controls">
-      <label>Dummy load requests:
-        <input type="number" id="loadN-base" value="32" min="1" max="256" />
-      </label>
-      <button id="loadStart-base" class="btn btn-load">▶ Start Load</button>
-      <button id="loadStop-base" class="btn btn-load-stop" disabled>■ Stop Load</button>
+      <label>Dummy load:</label>
+      <input type="number" id="loadN-base" value="32" min="1" max="256" />
+      <button id="loadStart-base" class="btn btn-load">▶ Start</button>
+      <button id="loadStop-base" class="btn btn-load-stop" disabled>■ Stop</button>
       <span id="loadStatus-base" class="load-status">idle</span>
     </div>
 
@@ -44,8 +70,7 @@
     </div>
 
     <div class="input-row">
-      <button id="addCtx8-base" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k</button>
-      <button id="addCtx16-base" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k</button>
+      <button id="addCtx16-base" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
       <input type="number" id="maxTok-base" value="256" min="1" max="4096" title="Output tokens" />
       <textarea id="msg-base" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
       <button id="send-base" class="btn btn-send">Send</button>
@@ -56,15 +81,40 @@
   </section>
 
   <!-- RIGHT: vllm_pr -->
-  <section class="panel" id="panel-pr">
-    <h2><span class="pr-tag">vllm_pr</span> <small>(:8002, + under_prefill_load=4)</small></h2>
+  <section class="panel panel-pr" id="panel-pr">
+    <div class="panel-header">
+      <h2><span class="pr-tag">Draft Less, Prefill More</span> <small>(PR)</small></h2>
+      <span class="panel-badge badge-pr">PR</span>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-row">
+        <span class="info-label">Method</span>
+        <span class="info-value">DFlash</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">Target model</span>
+        <span class="info-value mono">Qwen/Qwen3-8B-FP8</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">Draft model</span>
+        <span class="info-value mono">RedHatAI/Qwen3-8B-speculator.dflash</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">num-spec-tokens</span>
+        <span class="info-value">15</span>
+      </div>
+      <div class="info-card-row">
+        <span class="info-label">num-spec-tokens-under-prefill</span>
+        <span class="info-value highlight">4</span>
+      </div>
+    </div>
 
     <div class="load-controls">
-      <label>Dummy load requests:
-        <input type="number" id="loadN-pr" value="32" min="1" max="256" />
-      </label>
-      <button id="loadStart-pr" class="btn btn-load">▶ Start Load</button>
-      <button id="loadStop-pr" class="btn btn-load-stop" disabled>■ Stop Load</button>
+      <label>Dummy load:</label>
+      <input type="number" id="loadN-pr" value="32" min="1" max="256" />
+      <button id="loadStart-pr" class="btn btn-load">▶ Start</button>
+      <button id="loadStop-pr" class="btn btn-load-stop" disabled>■ Stop</button>
       <span id="loadStatus-pr" class="load-status">idle</span>
     </div>
 
@@ -78,8 +128,7 @@
     </div>
 
     <div class="input-row">
-      <button id="addCtx8-pr" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k</button>
-      <button id="addCtx16-pr" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k</button>
+      <button id="addCtx16-pr" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
       <input type="number" id="maxTok-pr" value="256" min="1" max="4096" title="Output tokens" />
       <textarea id="msg-pr" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
       <button id="send-pr" class="btn btn-send">Send</button>

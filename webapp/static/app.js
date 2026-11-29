@@ -1,4 +1,4 @@
-/* vLLM base-vs-PR EAGLE-3 demo — frontend logic */
+/* vLLM DFlash speculative decoding demo — frontend logic */
 
 const SIDES = ["base", "pr"];
 
@@ -6,8 +6,8 @@ const SIDES = ["base", "pr"];
 const state = {};
 for (const s of SIDES) {
   state[s] = {
-    ctxText: null,       // story text (8k or 16k), or null
-    ctxSize: null,       // "8k" or "16k"
+    ctxText: null,       // story text (16k), or null
+    ctxSize: null,       // "16k"
     busy: false,         // request in flight
     messages: [],         // chat history for this side
   };
@@ -59,10 +59,8 @@ function resetPanel(side) {
   state[side].ctxSize = null;
   state[side].busy = false;
   $(`ctx-indicator-${side}`).classList.add("hidden");
-  $(`addCtx8-${side}`).classList.remove("active");
   $(`addCtx16-${side}`).classList.remove("active");
-  $(`addCtx8-${side}`).textContent = "📄 +8k";
-  $(`addCtx16-${side}`).textContent = "📄 +16k";
+  $(`addCtx16-${side}`).textContent = "📄 +16k ctx";
   $(`send-${side}`).disabled = false;
   $(`msg-${side}`).value = "";
   $(`charCount-${side}`).textContent = "0 / 4000";
@@ -97,11 +95,11 @@ async function sendRequest(side) {
   state[side].messages.push(...messages);
 
   // Show user message in chat
-  addMsg(side, "user", userText || "(10k context only)");
+  addMsg(side, "user", userText || "(16k context only)");
   if (state[side].ctxText) {
     const ctxPrev = document.createElement("div");
     ctxPrev.className = "ctx-preview";
-    ctxPrev.textContent = `📄 [~10k context attached: ${state[side].ctxText.slice(0, 80)}…]`;
+    ctxPrev.textContent = `📄 [~16k context attached: ${state[side].ctxText.slice(0, 80)}…]`;
     $(`chat-${side}`).appendChild(ctxPrev);
   }
 
@@ -221,22 +219,22 @@ function sendBoth() {
 }
 
 // ---------------------------------------------------------------------------
-// Add context (8k or 16k)
+// Add 16k context
 // ---------------------------------------------------------------------------
-async function addContext(side, size) {
-  const btn = $(`addCtx${size === "8k" ? "8" : "16"}-${side}`);
+async function addContext16(side) {
+  const btn = $(`addCtx16-${side}`);
   btn.disabled = true;
   btn.textContent = "Loading…";
   try {
-    const resp = await fetch(`/story/${size}`);
+    const resp = await fetch(`/story/16k`);
     const data = await resp.json();
     if (data.error) throw new Error(data.error);
     state[side].ctxText = data.text;
-    state[side].ctxSize = size;
+    state[side].ctxSize = "16k";
     $(`ctx-indicator-${side}`).classList.remove("hidden");
-    $(`ctx-indicator-${side}`).textContent = `📄 ~${size} context attached`;
+    $(`ctx-indicator-${side}`).textContent = `📄 ~16k context attached`;
     btn.classList.add("active");
-    btn.textContent = `📄 ${size} ✓`;
+    btn.textContent = `📄 16k ✓`;
   } catch (e) {
     alert(`Failed to load story: ${e.message}`);
   }
@@ -295,9 +293,8 @@ for (const side of SIDES) {
   // Clear
   $(`clear-${side}`).addEventListener("click", () => resetPanel(side));
 
-  // Add context
-  $(`addCtx8-${side}`).addEventListener("click", () => addContext(side, "8k"));
-  $(`addCtx16-${side}`).addEventListener("click", () => addContext(side, "16k"));
+  // Add 16k context
+  $(`addCtx16-${side}`).addEventListener("click", () => addContext16(side));
 
   // Load start/stop
   $(`loadStart-${side}`).addEventListener("click", () => toggleLoad(side, true));

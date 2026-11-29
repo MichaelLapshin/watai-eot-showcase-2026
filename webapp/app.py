@@ -1,4 +1,4 @@
-"""Flask backend for the vLLM base-vs-PR EAGLE-3 demo.
+"""Flask backend for the vLLM base-vs-PR DFlash demo.
 
 Routes:
   GET  /                         -> index.html

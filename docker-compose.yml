@@ -34,7 +34,7 @@ services:
       - --max-num-seqs
       - "128"
       - --max-model-len
-      - "20000"
+      - "34000"
       - --max-num-batched-tokens
       - "256"
       - --no-enable-prefix-caching
@@ -88,7 +88,7 @@ services:
       - --max-num-seqs
       - "128"
       - --max-model-len
-      - "20000"
+      - "34000"
       - --max-num-batched-tokens
       - "256"
       - --no-enable-prefix-caching
