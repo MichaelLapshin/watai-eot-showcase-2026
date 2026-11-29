@@ -6,8 +6,11 @@
 # pip-installs the local precompiled source tree on top (no CUDA rebuild).
 
 ARG SOURCE_DIR=vllm_base
+# Pinned (not :latest) so a rebuild can't silently pick up a different
+# torch/CUDA stack than the vLLM source trees were written against.
+ARG BASE_IMAGE=vllm/vllm-openai:v0.34.0
 
-FROM vllm/vllm-openai:latest AS build
+FROM ${BASE_IMAGE} AS build
 
 # Re-declare the build arg for use inside this stage
 ARG SOURCE_DIR

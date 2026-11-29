@@ -2,7 +2,8 @@
 
 Routes:
   GET  /                         -> index.html
-  GET  /story                    -> JSON {text}  (fixed ~10k token story, static file)
+  GET  /healthz                  -> liveness probe used by docker compose
+  GET  /story/<size>             -> JSON {text}  (fixed story, 8k or 16k, static file)
   POST /chat/{side}              -> streams an OpenAI chat completion from the
                                      given side (base|pr) back as SSE text.
   POST /load/{side}/start        -> start dummy-load generator for a side
@@ -16,6 +17,7 @@ VLLM_BASE_URL / VLLM_PR_URL env vars.
 import asyncio
 import json
 import os
+import threading
 import time
 import uuid
 
@@ -24,9 +26,19 @@ from flask import Flask, Response, jsonify, render_template, request, stream_wit
 
 app = Flask(__name__, static_folder="static", static_url_path="", template_folder="templates")
 
-# Qwen3 tokenizer for accurate live token counting
+# Qwen3 tokenizer for accurate live token counting. If it can't be loaded
+# (no network and not in the HF cache), the app still starts and the frontend
+# falls back to counting streamed chunks.
+import logging
+
 from transformers import AutoTokenizer
-_tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen3-8B-FP8")
+
+_log = logging.getLogger("demo")
+try:
+    _tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen3-8B-FP8")
+except Exception as _e:  # noqa: BLE001
+    _tokenizer = None
+    _log.warning("Tokenizer unavailable, live token counts will be approximate: %s", _e)
 
 # Fixed context stories (static files, generated once with a fixed seed)
 _STORY_DIR = os.path.dirname(__file__)
@@ -40,8 +52,11 @@ SIDES = {
     "pr": os.environ.get("VLLM_PR_URL", "http://vllm_pr:8002"),
 }
 
-# Track running load-generator tasks per side: side -> {"task": asyncio.Task, "count": int, "running": bool}
-_load_state: dict[str, dict] = {s: {"running": False, "count": 0, "task": None} for s in SIDES}
+# Load-generator state per side. "stop" is the threading.Event of the current
+# run (None if never started). All reads/writes of start/stop go through
+# _load_lock because gunicorn serves requests from multiple threads.
+_load_state: dict[str, dict] = {s: {"running": False, "count": 0, "stop": None} for s in SIDES}
+_load_lock = threading.Lock()
 
 
 # ---------------------------------------------------------------------------
@@ -50,6 +65,11 @@ _load_state: dict[str, dict] = {s: {"running": False, "count": 0, "task": None} 
 @app.get("/")
 def index():
     return render_template("index.html")
+
+
+@app.get("/healthz")
+def healthz():
+    return jsonify({"status": "ok"})
 
 
 @app.get("/story/<size>")
@@ -106,9 +126,11 @@ def chat(side: str):
                                 delta = choices[0].get("delta", {})
                                 text = delta.get("content", "")
                                 if text:
-                                    accumulated += text
-                                    tok_count = len(_tokenizer.encode(accumulated))
-                                    yield f"data: {json.dumps({'text': text, 'tokens': tok_count})}\n\n"
+                                    out = {"text": text}
+                                    if _tokenizer is not None:
+                                        accumulated += text
+                                        out["tokens"] = len(_tokenizer.encode(accumulated))
+                                    yield f"data: {json.dumps(out)}\n\n"
                             except json.JSONDecodeError:
                                 continue
         except Exception as e:
@@ -145,29 +167,34 @@ async def _dummy_request(client: httpx.AsyncClient, url: str) -> None:
         pass
 
 
-async def _load_loop(side: str, n: int) -> None:
-    """Keep `n` dummy requests in flight until the state flag is cleared."""
-    state = _load_state[side]
+async def _load_loop(side: str, n: int, stop: threading.Event) -> None:
+    """Keep `n` dummy requests in flight until `stop` is set.
+
+    Each run owns its own `stop` event. Stopping and immediately restarting
+    therefore can't revive the old loop: the old loop sees its own event set
+    and exits, while the new loop watches a fresh event.
+    """
     url = SIDES[side]
     active: set[asyncio.Task] = set()
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
-        while state["running"]:
-            # Top up to n concurrent requests
-            while len(active) < n and state["running"]:
-                t = asyncio.create_task(_dummy_request(client, url))
-                active.add(t)
-                t.add_done_callback(active.discard)
-            # Yield control so finished tasks can be reaped
-            await asyncio.sleep(0.2)
-
-    # Only cancel in-flight requests when stopping
-    for t in list(active):
-        if not t.done():
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
+            while not stop.is_set():
+                # Top up to n concurrent requests
+                while len(active) < n and not stop.is_set():
+                    t = asyncio.create_task(_dummy_request(client, url))
+                    active.add(t)
+                    t.add_done_callback(active.discard)
+                # Yield control so finished tasks can be reaped
+                await asyncio.sleep(0.2)
+    finally:
+        # Only cancel in-flight requests when stopping; wait for the
+        # cancellations so the upstream connections are really closed.
+        pending = list(active)
+        for t in pending:
             t.cancel()
-    active.clear()
-
-    state["count"] = 0
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
 
 @app.post("/load/<side>/start")
@@ -178,25 +205,32 @@ def load_start(side: str):
     n = int(body.get("n", 8))
     n = max(1, min(n, 1024))
 
-    state = _load_state[side]
-    if state["running"]:
-        return jsonify({"running": True, "count": state["count"]})
+    with _load_lock:
+        state = _load_state[side]
+        if state["running"]:
+            return jsonify({"running": True, "count": state["count"]})
 
-    state["running"] = True
-    state["count"] = n
+        stop = threading.Event()
+        state["running"] = True
+        state["count"] = n
+        state["stop"] = stop
 
-    def _runner():
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(_load_loop(side, n))
-        finally:
-            loop.close()
+        def _runner():
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(_load_loop(side, n, stop))
+            except Exception:  # noqa: BLE001
+                _log.exception("load generator for %s crashed", side)
+            finally:
+                loop.close()
+                # Only clear state if this run is still the current one.
+                with _load_lock:
+                    if state["stop"] is stop:
+                        state["running"] = False
+                        state["count"] = 0
 
-    import threading
-    t = threading.Thread(target=_runner, daemon=True)
-    t.start()
-    state["task"] = t
+        threading.Thread(target=_runner, daemon=True).start()
 
     return jsonify({"running": True, "count": n})
 
@@ -205,9 +239,12 @@ def load_start(side: str):
 def load_stop(side: str):
     if side not in SIDES:
         return jsonify({"error": "unknown side"}), 400
-    state = _load_state[side]
-    state["running"] = False
-    state["count"] = 0
+    with _load_lock:
+        state = _load_state[side]
+        if state["stop"] is not None:
+            state["stop"].set()
+        state["running"] = False
+        state["count"] = 0
     return jsonify({"running": False, "count": 0})
 
 

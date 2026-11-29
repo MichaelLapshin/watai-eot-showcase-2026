@@ -1,3 +1,21 @@
+# Shared settings -----------------------------------------------------------
+
+# Cap container logs so a long-running demo can't fill the disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+# Model load (and a first-time HF download) can take several minutes.
+# Failures during start_period don't count toward `retries`, so a slow
+# cold start isn't reported as unhealthy, while a hung server still is.
+x-vllm-healthcheck: &vllm-healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 30
+  start_period: 600s
+
 services:
   vllm_base:
     image: demo-vllm-base:latest
@@ -7,6 +25,8 @@ services:
       args:
         SOURCE_DIR: vllm_base
     container_name: vllm_base
+    restart: unless-stopped
+    logging: *default-logging
     ports:
       - "8001:8001"
     volumes:
@@ -44,11 +64,8 @@ services:
       - '{"model": "RedHatAI/Qwen3-8B-speculator.dflash", "num_speculative_tokens": 15, "method": "dflash"}'
       # - '{"model": "RedHatAI/Qwen3-8B-speculator.eagle3", "num_speculative_tokens": 7, "method": "eagle3"}'
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 60
-      start_period: 30s
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
+      <<: *vllm-healthcheck
 
   vllm_pr:
     image: demo-vllm-pr:latest
@@ -58,6 +75,8 @@ services:
       args:
         SOURCE_DIR: vllm_pr
     container_name: vllm_pr
+    restart: unless-stopped
+    logging: *default-logging
     ports:
       - "8002:8002"
     volumes:
@@ -74,6 +93,8 @@ services:
               capabilities: [gpu]
     shm_size: "16gb"
     ipc: host
+    # Both engines share one GPU and size their KV cache from the memory that is
+    # free at startup, so they must start one after the other.
     depends_on:
       vllm_base:
         condition: service_healthy
@@ -98,31 +119,37 @@ services:
       - '{"model": "RedHatAI/Qwen3-8B-speculator.dflash", "num_speculative_tokens": 15, "num_speculative_tokens_under_prefill_load": 4, "method": "dflash"}'
       # - '{"model": "RedHatAI/Qwen3-8B-speculator.eagle3", "num_speculative_tokens": 7, "num_speculative_tokens_under_prefill_load": 4, "method": "eagle3"}'
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 60
-      start_period: 30s
+      test: ["CMD", "curl", "-fsS", "http://localhost:8002/health"]
+      <<: *vllm-healthcheck
 
   webapp:
     build:
       context: ./webapp
       dockerfile: Dockerfile
     container_name: demo_webapp
+    restart: unless-stopped
+    logging: *default-logging
     ports:
       - "8080:8080"
+    volumes:
+      # The webapp loads the Qwen3 tokenizer for live token counts. Reusing the
+      # HF cache means it starts without network access.
+      - ${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface
     environment:
       - VLLM_BASE_URL=http://vllm_base:8001
       - VLLM_PR_URL=http://vllm_pr:8002
+      - HF_HOME=/root/.cache/huggingface
     depends_on:
       vllm_base:
         condition: service_healthy
       vllm_pr:
         condition: service_healthy
-    deploy:
-      resources:
-        reservations:
-          devices: []
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
 
 networks:
   default:
