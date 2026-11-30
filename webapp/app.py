@@ -44,7 +44,7 @@ except Exception as _e:  # noqa: BLE001
 # Fixed context stories (static files, generated once with a fixed seed)
 _STORY_DIR = os.path.dirname(__file__)
 _STORIES = {}
-for _size in ("4k", "8k", "16k"):
+for _size in ("8k", "16k", "32k"):
     with open(os.path.join(_STORY_DIR, f"story_{_size}.txt"), encoding="utf-8") as _f:
         _STORIES[_size] = _f.read()
 

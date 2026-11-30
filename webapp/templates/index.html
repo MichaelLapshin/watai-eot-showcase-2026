@@ -51,7 +51,7 @@
 
     <div class="load-controls">
       <label>Dummy load:</label>
-      <input type="number" id="loadN-base" value="15" min="1" max="256" />
+      <input type="number" id="loadN-base" value="15" min="1" max="15" />
       <button id="loadStart-base" class="btn btn-load">▶ Start</button>
       <button id="loadStop-base" class="btn btn-load-stop" disabled>■ Stop</button>
       <span id="loadStatus-base" class="load-status">idle</span>
@@ -74,9 +74,9 @@
       </div>
     </div>
     <div class="ctx-btns">
-      <button id="addCtx4-base" class="btn btn-ctx" title="Prepend ~4k-token story">📄 +4k ctx</button>
       <button id="addCtx8-base" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k ctx</button>
       <button id="addCtx16-base" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
+      <button id="addCtx32-base" class="btn btn-ctx" title="Prepend ~32k-token story">📄 +32k ctx</button>
       <div class="ctx-btns-right">
         <label class="tok-label" for="maxTok-base">Output tokens</label>
         <input type="number" id="maxTok-base" value="256" min="1" max="1024" title="Output tokens" />
@@ -113,7 +113,7 @@
 
     <div class="load-controls">
       <label>Dummy load:</label>
-      <input type="number" id="loadN-pr" value="15" min="1" max="256" />
+      <input type="number" id="loadN-pr" value="15" min="1" max="15" />
       <button id="loadStart-pr" class="btn btn-load">▶ Start</button>
       <button id="loadStop-pr" class="btn btn-load-stop" disabled>■ Stop</button>
       <span id="loadStatus-pr" class="load-status">idle</span>
@@ -136,9 +136,9 @@
       </div>
     </div>
     <div class="ctx-btns">
-      <button id="addCtx4-pr" class="btn btn-ctx" title="Prepend ~4k-token story">📄 +4k ctx</button>
       <button id="addCtx8-pr" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k ctx</button>
       <button id="addCtx16-pr" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
+      <button id="addCtx32-pr" class="btn btn-ctx" title="Prepend ~32k-token story">📄 +32k ctx</button>
       <div class="ctx-btns-right">
         <label class="tok-label" for="maxTok-pr">Output tokens</label>
         <input type="number" id="maxTok-pr" value="256" min="1" max="4096" title="Output tokens" />

@@ -59,7 +59,7 @@ function resetPanel(side) {
   state[side].ctxSize = null;
   state[side].busy = false;
   $(`ctx-indicator-${side}`).classList.add("hidden");
-  for (const sz of ["4", "8", "16"]) {
+  for (const sz of ["8", "16", "32"]) {
     $(`addCtx${sz}-${side}`).classList.remove("active");
     $(`addCtx${sz}-${side}`).textContent = `📄 +${sz}k ctx`;
   }
@@ -233,7 +233,7 @@ async function addContext(side, size) {
     state[side].ctxSize = `${size}k`;
     $(`ctx-indicator-${side}`).classList.remove("hidden");
     $(`ctx-indicator-${side}`).textContent = `📄 ~${size}k context attached`;
-    for (const sz of ["4", "8", "16"]) {
+    for (const sz of ["8", "16", "32"]) {
       const b = $(`addCtx${sz}-${side}`);
       b.classList.toggle("active", sz === String(size));
       b.textContent = sz === String(size) ? `📄 ${sz}k ✓` : `📄 +${sz}k ctx`;
@@ -248,7 +248,9 @@ async function addContext(side, size) {
 // Dummy load controls
 // ---------------------------------------------------------------------------
 async function toggleLoad(side, start) {
-  const n = parseInt($(`loadN-${side}`).value) || 8;
+  let n = parseInt($(`loadN-${side}`).value) || 8;
+  n = Math.max(1, Math.min(15, n));
+  $(`loadN-${side}`).value = n;
   const url = `/load/${side}/${start ? "start" : "stop"}`;
   try {
     const resp = await fetch(url, {
@@ -311,7 +313,7 @@ for (const side of SIDES) {
   $(`clear-${side}`).addEventListener("click", () => resetPanel(side));
 
   // Add context (4k / 8k / 16k)
-  for (const sz of ["4", "8", "16"]) {
+  for (const sz of ["8", "16", "32"]) {
     $(`addCtx${sz}-${side}`).addEventListener("click", () => addContext(side, sz));
   }
 
