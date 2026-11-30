@@ -203,7 +203,7 @@ async function sendRequest(side) {
     assistantBody.textContent = `(error: ${e.message})`;
   }
 
-  if (state[side].abort) return; // was aborted mid-stream
+  if (!state[side].busy) return; // panel was reset mid-stream
 
   const tEnd = performance.now();
   setMetric(side, "e2el", fmtMs(tEnd - t0));
