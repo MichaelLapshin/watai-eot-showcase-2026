@@ -1,4 +1,4 @@
-/* vLLM DFlash speculative decoding demo — frontend logic */
+/* vLLM speculative decoding demo — frontend logic */
 
 const SIDES = ["base", "pr"];
 

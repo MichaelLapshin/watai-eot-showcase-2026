@@ -359,6 +359,14 @@ code {
 }
 .input-row textarea { flex: 1; min-width: 140px; resize: vertical; }
 
+.input-row .tok-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding-top: 0.5rem; /* visually center against the number input */
+  white-space: nowrap;
+}
+
 input[type="number"],
 .input-row textarea {
   background: var(--bg-inset);

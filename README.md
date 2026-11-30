@@ -1,6 +1,6 @@
 # vLLM base vs PR #66226 — EAGLE-3 TTFT Demo
 
-A 3-container Docker Compose demo that visualizes the TTFT improvement from [vLLM PR #66226](https://github.com/vllm-project/vllm/pull/66226) (`num_speculative_tokens_under_prefill_load`) using DFlash speculative decoding.
+A 3-container Docker Compose demo that visualizes the TTFT improvement from [vLLM PR #66226](https://github.com/vllm-project/vllm/pull/66226) (`num_speculative_tokens_under_prefill_load`) using speculative decoding.
 
 ![Demo](demo.gif)
 
