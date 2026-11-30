@@ -10,6 +10,7 @@ for (const s of SIDES) {
     ctxSize: null,       // "16k"
     busy: false,         // request in flight
     messages: [],         // chat history for this side
+    abort: null,          // AbortController for in-flight request
   };
 }
 
@@ -52,6 +53,10 @@ function resetMetrics(side) {
 }
 
 function resetPanel(side) {
+  if (state[side].abort) {
+    state[side].abort.abort();
+    state[side].abort = null;
+  }
   $(`chat-${side}`).innerHTML = "";
   resetMetrics(side);
   state[side].messages = [];
@@ -117,11 +122,13 @@ async function sendRequest(side) {
   // Placeholder assistant message
   assistantBody = addMsg(side, "assistant", "…");
 
+  state[side].abort = new AbortController();
   try {
     const resp = await fetch(`/chat/${side}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages, max_tokens: maxTok }),
+      signal: state[side].abort.signal,
     });
 
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -131,6 +138,7 @@ async function sendRequest(side) {
     let buffer = "";
 
     while (true) {
+      if (!state[side].abort) break; // panel was reset
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
@@ -191,8 +199,11 @@ async function sendRequest(side) {
       }
     }
   } catch (e) {
+    if (e.name === "AbortError") return;
     assistantBody.textContent = `(error: ${e.message})`;
   }
+
+  if (state[side].abort) return; // was aborted mid-stream
 
   const tEnd = performance.now();
   setMetric(side, "e2el", fmtMs(tEnd - t0));
@@ -204,6 +215,7 @@ async function sendRequest(side) {
   }
 
   state[side].busy = false;
+  state[side].abort = null;
   $(`send-${side}`).disabled = false;
 }
 
