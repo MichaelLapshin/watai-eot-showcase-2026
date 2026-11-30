@@ -57,7 +57,30 @@
       <span id="loadStatus-base" class="load-status">idle</span>
     </div>
 
-    <div class="chat-area" id="chat-base"></div>
+    <div class="panel-tabs">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-side="base" data-tab="chat">Chat</button>
+        <button class="tab-btn" data-side="base" data-tab="tps">Dummy throughput</button>
+        <button class="tab-btn" data-side="base" data-tab="acc">Avg acceptance</button>
+      </div>
+      <div class="tab-panes">
+        <div class="chat-area tab-pane active" id="chat-base" data-pane="chat"></div>
+        <div class="tab-pane metric-pane" data-pane="tps">
+          <div class="metric-value-col">
+            <div class="metric-big"><span class="metric-big-val" id="dummyTps-base">&mdash;</span><span class="metric-big-unit">tok/s</span></div>
+            <div class="metric-sub" id="dummyTpsSub-base">no data</div>
+          </div>
+          <canvas class="metric-chart" id="dummyTpsChart-base"></canvas>
+        </div>
+        <div class="tab-pane metric-pane" data-pane="acc">
+          <div class="metric-value-col">
+            <div class="metric-big"><span class="metric-big-val" id="dummyAcc-base">&mdash;</span><span class="metric-big-unit">tok/step</span></div>
+            <div class="metric-sub" id="dummyAccSub-base">no data</div>
+          </div>
+          <canvas class="metric-chart" id="dummyAccChart-base"></canvas>
+        </div>
+      </div>
+    </div>
 
     <div class="metrics" id="metrics-base">
       <div class="metric"><span class="label">TTFT</span><span class="val" id="ttft-base">—</span></div>
@@ -119,7 +142,30 @@
       <span id="loadStatus-pr" class="load-status">idle</span>
     </div>
 
-    <div class="chat-area" id="chat-pr"></div>
+    <div class="panel-tabs">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-side="pr" data-tab="chat">Chat</button>
+        <button class="tab-btn" data-side="pr" data-tab="tps">Dummy throughput</button>
+        <button class="tab-btn" data-side="pr" data-tab="acc">Avg acceptance</button>
+      </div>
+      <div class="tab-panes">
+        <div class="chat-area tab-pane active" id="chat-pr" data-pane="chat"></div>
+        <div class="tab-pane metric-pane" data-pane="tps">
+          <div class="metric-value-col">
+            <div class="metric-big"><span class="metric-big-val" id="dummyTps-pr">&mdash;</span><span class="metric-big-unit">tok/s</span></div>
+            <div class="metric-sub" id="dummyTpsSub-pr">no data</div>
+          </div>
+          <canvas class="metric-chart" id="dummyTpsChart-pr"></canvas>
+        </div>
+        <div class="tab-pane metric-pane" data-pane="acc">
+          <div class="metric-value-col">
+            <div class="metric-big"><span class="metric-big-val" id="dummyAcc-pr">&mdash;</span><span class="metric-big-unit">tok/step</span></div>
+            <div class="metric-sub" id="dummyAccSub-pr">no data</div>
+          </div>
+          <canvas class="metric-chart" id="dummyAccChart-pr"></canvas>
+        </div>
+      </div>
+    </div>
 
     <div class="metrics" id="metrics-pr">
       <div class="metric"><span class="label">TTFT</span><span class="val" id="ttft-pr">—</span></div>

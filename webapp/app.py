@@ -21,6 +21,7 @@ import random
 import threading
 import time
 import uuid
+from collections import deque
 
 import httpx
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
@@ -54,14 +55,42 @@ SIDES = {
 }
 
 # Dummy-load request shape and how often finished requests are replaced.
-LOAD_MIN_TOKENS = 1024
-LOAD_MAX_TOKENS = 4096
 LOAD_POLL_INTERVAL_S = 0.02
 
+# A short, meaningful prompt so the target model gets a real (if small)
+# prefill and DFlash has something meaningful to draft against. Output length
+# is drawn per request from [LOAD_MIN_OUT_TOKENS, LOAD_MAX_OUT_TOKENS].
+_DUMMY_PROMPT = "What are the main advantages and disadvantages of remote work?"
+LOAD_MIN_OUT_TOKENS = 1024
+LOAD_MAX_OUT_TOKENS = 2048
+
+# How far back (seconds) the live "current" metric reads (the big number).
+DUMMY_METRIC_WINDOW_S = 5.0
+# How far back (seconds) the per-second history for the trend chart reaches.
+DUMMY_HISTORY_S = 60.0
+DUMMY_HISTORY_STEP_S = 1.0
+
 # Load-generator state per side. "stop" is the threading.Event of the current
-# run (None if never started). All reads/writes of start/stop go through
-# _load_lock because gunicorn serves requests from multiple threads.
-_load_state: dict[str, dict] = {s: {"running": False, "count": 0, "stop": None} for s in SIDES}
+# run (None if never started).
+#   token_samples: (monotonic ts, n_tokens) entries, appended live as tokens
+#     stream in, so throughput reflects in-progress generation, not just
+#     finished requests.
+#   acc_samples:   (monotonic ts, mean acceptance length) entries, appended
+#     when a request completes (vLLM only reports acceptance in the final
+#     usage chunk).
+# Both are deques pruned to the last DUMMY_HISTORY_S seconds (the wider window
+# feeds both the 5s live number and the 60s trend chart). All reads/writes go
+# through _load_lock because gunicorn serves requests from multiple threads.
+_load_state: dict[str, dict] = {
+    s: {
+        "running": False,
+        "count": 0,
+        "stop": None,
+        "token_samples": deque(),
+        "acc_samples": deque(),
+    }
+    for s in SIDES
+}
 _load_lock = threading.Lock()
 
 
@@ -154,27 +183,92 @@ def chat(side: str):
 # ---------------------------------------------------------------------------
 # Dummy load generator
 # ---------------------------------------------------------------------------
-async def _dummy_request(client: httpx.AsyncClient, url: str) -> None:
-    """Issue one dummy chat request: short prompt, random fixed output length.
+def _record_dummy_tokens(side: str, n_tokens: int) -> None:
+    """Record tokens that just streamed in, into the side's rolling history."""
+    if n_tokens <= 0:
+        return
+    now = time.monotonic()
+    cutoff = now - DUMMY_HISTORY_S
+    with _load_lock:
+        state = _load_state.get(side)
+        if state is None:
+            return
+        dq = state["token_samples"]
+        while dq and dq[0][0] < cutoff:
+            dq.popleft()
+        dq.append((now, n_tokens))
 
-    The length is drawn per request so the in-flight requests finish at
-    different times; with a fixed length they would finish and refill in waves,
-    and the number of running decodes would swing around the target.
+
+def _record_dummy_accept(side: str, accept_len: float) -> None:
+    """Record a completed request's acceptance length into the rolling history."""
+    if accept_len is None:
+        return
+    now = time.monotonic()
+    cutoff = now - DUMMY_HISTORY_S
+    with _load_lock:
+        state = _load_state.get(side)
+        if state is None:
+            return
+        dq = state["acc_samples"]
+        while dq and dq[0][0] < cutoff:
+            dq.popleft()
+        dq.append((now, accept_len))
+
+
+async def _dummy_request(side: str, client: httpx.AsyncClient, url: str) -> None:
+    """Issue one dummy chat request, recording throughput live and acceptance at end.
+
+    Sends a short, meaningful prompt and forces the output to a length drawn
+    uniformly from [1024, 2048] tokens (min == max, so the request really runs
+    that long rather than stopping early at EOS). Tokens are counted as they
+    stream in (so the rolling throughput reflects in-progress generation, not
+    just finished requests); the mean acceptance length is only available from
+    the final usage/metrics chunk, so it is recorded on completion.
     """
-    num_tokens = random.randint(LOAD_MIN_TOKENS, LOAD_MAX_TOKENS)
+    max_tok = random.randint(LOAD_MIN_OUT_TOKENS, LOAD_MAX_OUT_TOKENS)
     payload = {
         "model": "Qwen/Qwen3-8B-FP8",
-        "messages": [{"role": "user", "content": "hi"}],
-        "max_tokens": num_tokens,
-        "min_tokens": num_tokens,
+        "messages": [{"role": "user", "content": _DUMMY_PROMPT}],
+        "max_tokens": max_tok,
+        "min_tokens": max_tok,
         "temperature": 0.0,
         "stream": True,
+        "stream_options": {"include_usage": True},
     }
     try:
+        accumulated = ""
+        prev_tokens = 0
+        accept_len: float | None = None
         async with client.stream("POST", f"{url}/v1/chat/completions", json=payload) as resp:
-            # Consume the stream to keep the request in flight
-            async for _ in resp.aiter_lines():
-                pass
+            async for line in resp.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                chunk = line[6:]
+                if chunk.strip() == "[DONE]":
+                    break
+                try:
+                    data = json.loads(chunk)
+                except json.JSONDecodeError:
+                    continue
+                # Live token count from the streamed delta (mirrors the /chat proxy).
+                choices = data.get("choices") or []
+                if choices:
+                    text = (choices[0].get("delta") or {}).get("content", "")
+                    if text:
+                        accumulated += text
+                        if _tokenizer is not None:
+                            cur = len(_tokenizer.encode(accumulated))
+                        else:
+                            cur = prev_tokens + 1
+                        if cur > prev_tokens:
+                            _record_dummy_tokens(side, cur - prev_tokens)
+                            prev_tokens = cur
+                # Acceptance length arrives on the final metrics chunk.
+                metrics = data.get("metrics") or {}
+                spec = metrics.get("speculative_decoding")
+                if spec and spec.get("mean_acceptance_length") is not None:
+                    accept_len = float(spec["mean_acceptance_length"])
+        _record_dummy_accept(side, accept_len)
     except httpx.HTTPError:
         pass
 
@@ -194,7 +288,7 @@ async def _load_loop(side: str, n: int, stop: threading.Event) -> None:
             while not stop.is_set():
                 # Top up to n concurrent requests
                 while len(active) < n and not stop.is_set():
-                    t = asyncio.create_task(_dummy_request(client, url))
+                    t = asyncio.create_task(_dummy_request(side, client, url))
                     active.add(t)
                     t.add_done_callback(active.discard)
                 # Yield control so finished tasks can be reaped and replaced
@@ -226,6 +320,8 @@ def load_start(side: str):
         state["running"] = True
         state["count"] = n
         state["stop"] = stop
+        state["token_samples"] = deque()
+        state["acc_samples"] = deque()
 
         def _runner():
             loop = asyncio.new_event_loop()
@@ -257,15 +353,99 @@ def load_stop(side: str):
             state["stop"].set()
         state["running"] = False
         state["count"] = 0
+        state["token_samples"] = deque()
+        state["acc_samples"] = deque()
     return jsonify({"running": False, "count": 0})
+
+
+def _build_history(token_samples, acc_samples, now):
+    """Bin the retained samples into fixed 1s buckets aligned to the clock.
+
+    Bucket boundaries come from the sample's own timestamp (ts // STEP), not
+    from "how long ago" it was. This makes each 1-second window stable no
+    matter when the status endpoint is polled, so every graphed point covers
+    the same fixed window (consistent points).
+
+    Returns (throughput_hist, acceptance_hist), each a list oldest→newest of
+    length DUMMY_HISTORY_S // DUMMY_HISTORY_STEP_S. Throughput bins are
+    tokens/s for that second; acceptance bins are the mean acceptance length
+    recorded in that second (None when no request completed in it).
+
+    The current, in-progress second is deliberately excluded: it isn't fully
+    sampled yet, so including it would make the newest point jump up and down.
+    The rightmost point is therefore the last *complete* second.
+    """
+    n = int(DUMMY_HISTORY_S // DUMMY_HISTORY_STEP_S)
+    step = DUMMY_HISTORY_STEP_S
+    # Exclude the current in-progress second so the newest point is stable.
+    newest_bucket = int(now // step) - 1
+    oldest_bucket = newest_bucket - (n - 1)
+
+    tok = [0] * n
+    acc_sum = [0] * n
+    acc_cnt = [0] * n
+    for ts, ntok in token_samples:
+        b = int(ts // step)
+        if oldest_bucket <= b <= newest_bucket:
+            tok[b - oldest_bucket] += ntok
+    for ts, alen in acc_samples:
+        b = int(ts // step)
+        if oldest_bucket <= b <= newest_bucket:
+            acc_sum[b - oldest_bucket] += alen
+            acc_cnt[b - oldest_bucket] += 1
+
+    throughput_hist = [tok[i] / step for i in range(n)]
+    acceptance_hist = [
+        (acc_sum[i] / acc_cnt[i] if acc_cnt[i] else None) for i in range(n)
+    ]
+    return throughput_hist, acceptance_hist
 
 
 @app.get("/load/<side>/status")
 def load_status(side: str):
     if side not in SIDES:
         return jsonify({"error": "unknown side"}), 400
-    state = _load_state[side]
-    return jsonify({"running": state["running"], "count": state["count"]})
+    with _load_lock:
+        state = _load_state[side]
+        running = state["running"]
+        count = state["count"]
+        token_samples = list(state["token_samples"])
+        acc_samples = list(state["acc_samples"])
+
+    now = time.monotonic()
+
+    # Live "current" number: average over the short rolling window.
+    cutoff = now - DUMMY_METRIC_WINDOW_S
+    tok_window = [s for s in token_samples if s[0] >= cutoff]
+    acc_window = [s for s in acc_samples if s[0] >= cutoff]
+    throughput = (
+        sum(s[1] for s in tok_window) / DUMMY_METRIC_WINDOW_S if tok_window else None
+    )
+    avg_accept = (
+        sum(s[1] for s in acc_window) / len(acc_window) if acc_window else None
+    )
+
+    # Per-second history for the trend chart.
+    throughput_hist, acceptance_hist = _build_history(token_samples, acc_samples, now)
+
+    return jsonify(
+        {
+            "running": running,
+            "count": count,
+            "dummy": {
+                "throughput_tps": throughput,
+                "avg_acceptance_length": avg_accept,
+                "window_s": DUMMY_METRIC_WINDOW_S,
+                "samples": len(tok_window),
+                "history": {
+                    "span_s": DUMMY_HISTORY_S,
+                    "step_s": DUMMY_HISTORY_STEP_S,
+                    "throughput": throughput_hist,
+                    "acceptance": acceptance_hist,
+                },
+            },
+        }
+    )
 
 
 if __name__ == "__main__":

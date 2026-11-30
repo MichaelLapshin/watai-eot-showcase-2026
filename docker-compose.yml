@@ -64,7 +64,7 @@ services:
       - "8001"
       - --enforce-eager
       - --max-num-seqs
-      - "128"
+      - "16"
       - --max-model-len
       - "34000"
       - --max-num-batched-tokens
@@ -72,6 +72,9 @@ services:
       - --no-enable-prefix-caching
       - --gpu-memory-utilization
       - "0.45"
+      - --enable-per-request-metrics
+      - --per-request-spec-decode-metrics
+      - summary
       - --speculative-config
       - '{"model": "RedHatAI/Qwen3-8B-speculator.dflash", "num_speculative_tokens": 15, "method": "dflash"}'
       # - '{"model": "RedHatAI/Qwen3-8B-speculator.eagle3", "num_speculative_tokens": 7, "method": "eagle3"}'
@@ -120,7 +123,7 @@ services:
       - "8002"
       - --enforce-eager
       - --max-num-seqs
-      - "128"
+      - "16"
       - --max-model-len
       - "34000"
       - --max-num-batched-tokens
@@ -128,6 +131,9 @@ services:
       - --no-enable-prefix-caching
       - --gpu-memory-utilization
       - "0.45"
+      - --enable-per-request-metrics
+      - --per-request-spec-decode-metrics
+      - summary
       - --speculative-config
       - '{"model": "RedHatAI/Qwen3-8B-speculator.dflash", "num_speculative_tokens": 15, "num_speculative_tokens_under_prefill_load": 4, "method": "dflash"}'
       # - '{"model": "RedHatAI/Qwen3-8B-speculator.eagle3", "num_speculative_tokens": 7, "num_speculative_tokens_under_prefill_load": 4, "method": "eagle3"}'
