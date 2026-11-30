@@ -44,7 +44,7 @@ except Exception as _e:  # noqa: BLE001
 # Fixed context stories (static files, generated once with a fixed seed)
 _STORY_DIR = os.path.dirname(__file__)
 _STORIES = {}
-for _size in ("8k", "16k"):
+for _size in ("4k", "8k", "16k"):
     with open(os.path.join(_STORY_DIR, f"story_{_size}.txt"), encoding="utf-8") as _f:
         _STORIES[_size] = _f.read()
 
@@ -81,7 +81,7 @@ def healthz():
 @app.get("/story/<size>")
 def get_story(size: str):
     if size not in _STORIES:
-        return jsonify({"error": f"unknown size '{size}', expected 8k or 16k"}), 400
+        return jsonify({"error": f"unknown size '{size}', expected 4k, 8k or 16k"}), 400
     return jsonify({"text": _STORIES[size]})
 
 

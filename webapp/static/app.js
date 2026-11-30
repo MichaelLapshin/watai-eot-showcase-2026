@@ -59,11 +59,12 @@ function resetPanel(side) {
   state[side].ctxSize = null;
   state[side].busy = false;
   $(`ctx-indicator-${side}`).classList.add("hidden");
-  $(`addCtx16-${side}`).classList.remove("active");
-  $(`addCtx16-${side}`).textContent = "📄 +16k ctx";
+  for (const sz of ["4", "8", "16"]) {
+    $(`addCtx${sz}-${side}`).classList.remove("active");
+    $(`addCtx${sz}-${side}`).textContent = `📄 +${sz}k ctx`;
+  }
   $(`send-${side}`).disabled = false;
   $(`msg-${side}`).value = "";
-  $(`charCount-${side}`).textContent = "0 / 4000";
 }
 
 // ---------------------------------------------------------------------------
@@ -99,13 +100,12 @@ async function sendRequest(side) {
   if (state[side].ctxText) {
     const ctxPrev = document.createElement("div");
     ctxPrev.className = "ctx-preview";
-    ctxPrev.textContent = `📄 [~16k context attached: ${state[side].ctxText.slice(0, 80)}…]`;
+    ctxPrev.textContent = `📄 [~${state[side].ctxSize} context attached: ${state[side].ctxText.slice(0, 80)}…]`;
     $(`chat-${side}`).appendChild(ctxPrev);
   }
 
   // Clear input
   $(`msg-${side}`).value = "";
-  $(`charCount-${side}`).textContent = "0 / 4000";
 
   // Timing
   const t0 = performance.now();
@@ -219,22 +219,25 @@ function sendBoth() {
 }
 
 // ---------------------------------------------------------------------------
-// Add 16k context
+// Add context (4k / 8k / 16k)
 // ---------------------------------------------------------------------------
-async function addContext16(side) {
-  const btn = $(`addCtx16-${side}`);
+async function addContext(side, size) {
+  const btn = $(`addCtx${size}-${side}`);
   btn.disabled = true;
   btn.textContent = "Loading…";
   try {
-    const resp = await fetch(`/story/16k`);
+    const resp = await fetch(`/story/${size}k`);
     const data = await resp.json();
     if (data.error) throw new Error(data.error);
     state[side].ctxText = data.text;
-    state[side].ctxSize = "16k";
+    state[side].ctxSize = `${size}k`;
     $(`ctx-indicator-${side}`).classList.remove("hidden");
-    $(`ctx-indicator-${side}`).textContent = `📄 ~16k context attached`;
-    btn.classList.add("active");
-    btn.textContent = `📄 16k ✓`;
+    $(`ctx-indicator-${side}`).textContent = `📄 ~${size}k context attached`;
+    for (const sz of ["4", "8", "16"]) {
+      const b = $(`addCtx${sz}-${side}`);
+      b.classList.toggle("active", sz === String(size));
+      b.textContent = sz === String(size) ? `📄 ${sz}k ✓` : `📄 +${sz}k ctx`;
+    }
   } catch (e) {
     alert(`Failed to load story: ${e.message}`);
   }
@@ -293,17 +296,15 @@ for (const side of SIDES) {
   // Clear
   $(`clear-${side}`).addEventListener("click", () => resetPanel(side));
 
-  // Add 16k context
-  $(`addCtx16-${side}`).addEventListener("click", () => addContext16(side));
+  // Add context (4k / 8k / 16k)
+  for (const sz of ["4", "8", "16"]) {
+    $(`addCtx${sz}-${side}`).addEventListener("click", () => addContext(side, sz));
+  }
 
   // Load start/stop
   $(`loadStart-${side}`).addEventListener("click", () => toggleLoad(side, true));
   $(`loadStop-${side}`).addEventListener("click", () => toggleLoad(side, false));
 
-  // Char counter
-  $(`msg-${side}`).addEventListener("input", () => {
-    $(`charCount-${side}`).textContent = `${($(`msg-${side}`).value.length)} / 4000`;
-  });
 }
 
 // Send both

@@ -67,14 +67,21 @@
     </div>
 
     <div class="input-row">
-      <button id="addCtx16-base" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
-      <label class="tok-label" for="maxTok-base">Output tokens</label>
-      <input type="number" id="maxTok-base" value="256" min="1" max="4096" title="Output tokens" />
       <textarea id="msg-base" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
-      <button id="send-base" class="btn btn-send">Send</button>
-      <button id="clear-base" class="btn btn-clear">Clear</button>
+      <div class="input-actions">
+        <button id="send-base" class="btn btn-send">Send</button>
+        <button id="clear-base" class="btn btn-clear">Clear</button>
+      </div>
     </div>
-    <div class="input-meta"><span id="charCount-base" class="char-count">0 / 4000</span></div>
+    <div class="ctx-btns">
+      <button id="addCtx4-base" class="btn btn-ctx" title="Prepend ~4k-token story">📄 +4k ctx</button>
+      <button id="addCtx8-base" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k ctx</button>
+      <button id="addCtx16-base" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
+      <div class="ctx-btns-right">
+        <label class="tok-label" for="maxTok-base">Output tokens</label>
+        <input type="number" id="maxTok-base" value="256" min="1" max="1024" title="Output tokens" />
+      </div>
+    </div>
     <div id="ctx-indicator-base" class="ctx-indicator hidden">📄 context attached</div>
   </section>
 
@@ -122,14 +129,21 @@
     </div>
 
     <div class="input-row">
-      <button id="addCtx16-pr" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
-      <label class="tok-label" for="maxTok-pr">Output tokens</label>
-      <input type="number" id="maxTok-pr" value="256" min="1" max="4096" title="Output tokens" />
       <textarea id="msg-pr" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
-      <button id="send-pr" class="btn btn-send">Send</button>
-      <button id="clear-pr" class="btn btn-clear">Clear</button>
+      <div class="input-actions">
+        <button id="send-pr" class="btn btn-send">Send</button>
+        <button id="clear-pr" class="btn btn-clear">Clear</button>
+      </div>
     </div>
-    <div class="input-meta"><span id="charCount-pr" class="char-count">0 / 4000</span></div>
+    <div class="ctx-btns">
+      <button id="addCtx4-pr" class="btn btn-ctx" title="Prepend ~4k-token story">📄 +4k ctx</button>
+      <button id="addCtx8-pr" class="btn btn-ctx" title="Prepend ~8k-token story">📄 +8k ctx</button>
+      <button id="addCtx16-pr" class="btn btn-ctx" title="Prepend ~16k-token story">📄 +16k ctx</button>
+      <div class="ctx-btns-right">
+        <label class="tok-label" for="maxTok-pr">Output tokens</label>
+        <input type="number" id="maxTok-pr" value="256" min="1" max="4096" title="Output tokens" />
+      </div>
+    </div>
     <div id="ctx-indicator-pr" class="ctx-indicator hidden">📄 context attached</div>
   </section>
 </main>
