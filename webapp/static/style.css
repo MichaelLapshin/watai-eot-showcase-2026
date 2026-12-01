@@ -183,7 +183,7 @@ code {
 .info-label {
   color: var(--text-faint);
   font-weight: 600;
-  min-width: 190px;
+  min-width: 225px;
   flex-shrink: 0;
   text-transform: uppercase;
   font-size: 0.65rem;

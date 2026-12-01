@@ -246,8 +246,6 @@ async function addContext(side, size) {
     if (data.error) throw new Error(data.error);
     state[side].ctxText = data.text;
     state[side].ctxSize = `${size}k`;
-    $(`ctx-indicator-${side}`).classList.remove("hidden");
-    $(`ctx-indicator-${side}`).textContent = `📄 ~${size}k context attached`;
     for (const sz of ["8", "16", "32"]) {
       const b = $(`addCtx${sz}-${side}`);
       b.classList.toggle("active", sz === String(size));
@@ -285,12 +283,12 @@ function budgetText(side, count) {
   const SPEC = 15;
   if (side === "base") {
     const pct = (count * (SPEC + 1)) / BUDGET * 100;
-    return `${pct.toFixed(1)}% budget used`;
+    return `${Math.round(pct)}% budget used`;
   } else {
     const SPEC_PREFILL = 4;
     const lo = (count * (SPEC_PREFILL + 1)) / BUDGET * 100;
     const hi = (count * (SPEC + 1)) / BUDGET * 100;
-    return `${lo.toFixed(1)}–${hi.toFixed(1)}% budget used`;
+    return `${Math.round(lo)}–${Math.round(hi)}% budget used`;
   }
 }
 
@@ -492,7 +490,7 @@ function updateLoadStatus(side, data) {
   const startBtn = $(`loadStart-${side}`);
   const stopBtn = $(`loadStop-${side}`);
   if (data.running) {
-    statusEl.textContent = `🔥 ${data.count} reqs running • ${budgetText(side, data.count)}`;
+    statusEl.textContent = `${data.count} reqs running • ${budgetText(side, data.count)}`;
     statusEl.className = "load-status active";
     startBtn.disabled = true;
     stopBtn.disabled = false;
