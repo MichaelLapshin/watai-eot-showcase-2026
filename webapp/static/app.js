@@ -103,8 +103,8 @@ async function sendRequest(side) {
   // Keep a minimal history
   state[side].messages.push(...messages);
 
-  // Show user message in chat
-  addMsg(side, "user", userText || "(16k context only)");
+  // Show user message in chat (use the actual attached context size)
+  addMsg(side, "user", userText || `(${state[side].ctxSize} context only)`);
   if (state[side].ctxText) {
     const ctxPrev = document.createElement("div");
     ctxPrev.className = "ctx-preview";
