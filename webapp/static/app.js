@@ -92,6 +92,12 @@ async function sendRequest(side) {
     return;
   }
 
+  // Clear the previous conversation so each send starts a fresh panel.
+  // (The request itself is already independent; this only resets the visuals.)
+  $(`chat-${side}`).innerHTML = "";
+  state[side].messages = [];
+  resetMetrics(side);
+
   // Build messages
   const messages = [];
   if (state[side].ctxText) {
