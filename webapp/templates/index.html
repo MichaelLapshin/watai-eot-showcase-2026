@@ -9,6 +9,10 @@
 <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
+<button id="advancedToggle" class="advanced-toggle" role="switch" aria-checked="false" title="Show advanced options">
+  <span class="toggle-label">Advanced</span>
+  <span class="switch"></span>
+</button>
 <header>
   <!-- <div class="eyebrow">Speculative decoding · live TTFT comparison</div> -->
   <h1>vLLM <span class="base-tag">v0.34.0</span> vs <span class="pr-tag">Draft Less, Prefill More</span> — Speculative Decoding</h1>
@@ -93,7 +97,6 @@
       <textarea id="msg-base" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
       <div class="input-actions">
         <button id="send-base" class="btn btn-send">Send</button>
-        <button id="clear-base" class="btn btn-clear">Clear</button>
       </div>
     </div>
     <div class="ctx-btns">
@@ -103,6 +106,7 @@
       <div class="ctx-btns-right">
         <label class="tok-label" for="maxTok-base">Output tokens</label>
         <input type="number" id="maxTok-base" value="256" min="1" max="1024" title="Output tokens" />
+        <button id="clear-base" class="btn btn-clear">Clear</button>
       </div>
     </div>
     <div id="ctx-indicator-base" class="ctx-indicator hidden">📄 context attached</div>
@@ -178,7 +182,6 @@
       <textarea id="msg-pr" rows="2" placeholder="Type a message…" maxlength="4000"></textarea>
       <div class="input-actions">
         <button id="send-pr" class="btn btn-send">Send</button>
-        <button id="clear-pr" class="btn btn-clear">Clear</button>
       </div>
     </div>
     <div class="ctx-btns">
@@ -188,6 +191,7 @@
       <div class="ctx-btns-right">
         <label class="tok-label" for="maxTok-pr">Output tokens</label>
         <input type="number" id="maxTok-pr" value="256" min="1" max="4096" title="Output tokens" />
+        <button id="clear-pr" class="btn btn-clear">Clear</button>
       </div>
     </div>
     <div id="ctx-indicator-pr" class="ctx-indicator hidden">📄 context attached</div>

@@ -550,3 +550,14 @@ for (const side of SIDES) {
 
 // Send both
 $("sendBothBtn").addEventListener("click", sendBoth);
+
+// Advanced toggle: reveals the tab bar and the "Output tokens" control.
+// Hidden by default (plain chat view); shown when toggled on.
+const advancedToggle = $("advancedToggle");
+if (advancedToggle) {
+  advancedToggle.addEventListener("click", () => {
+    const on = document.body.classList.toggle("advanced");
+    advancedToggle.classList.toggle("on", on);
+    advancedToggle.setAttribute("aria-checked", String(on));
+  });
+}
