@@ -199,11 +199,16 @@ def _record_dummy_tokens(side: str, n_tokens: int) -> None:
         dq.append((now, n_tokens))
 
 
-def _record_dummy_accept(side: str, accept_len: float) -> None:
-    """Record a completed request's acceptance length into the rolling history."""
+def _record_dummy_accept(side: str, accept_len: float, ts: float | None = None) -> None:
+    """Record a per-chunk acceptance ratio into the rolling history.
+
+    Called live on every streamed engine step (like _record_dummy_tokens) so the
+    5s live window and the per-second chart track in-progress generation, not
+    just finished requests. `ts` is the monotonic time the sample was taken.
+    """
     if accept_len is None:
         return
-    now = time.monotonic()
+    now = time.monotonic() if ts is None else ts
     cutoff = now - DUMMY_HISTORY_S
     with _load_lock:
         state = _load_state.get(side)
@@ -216,14 +221,19 @@ def _record_dummy_accept(side: str, accept_len: float) -> None:
 
 
 async def _dummy_request(side: str, client: httpx.AsyncClient, url: str) -> None:
-    """Issue one dummy chat request, recording throughput live and acceptance at end.
+    """Issue one dummy chat request, recording throughput and acceptance live.
 
     Sends a short, meaningful prompt and forces the output to a length drawn
     uniformly from [1024, 2048] tokens (min == max, so the request really runs
-    that long rather than stopping early at EOS). Tokens are counted as they
-    stream in (so the rolling throughput reflects in-progress generation, not
-    just finished requests); the mean acceptance length is only available from
-    the final usage/metrics chunk, so it is recorded on completion.
+    that long rather than stopping early at EOS). Both metrics are recorded as
+    the output streams in, so the rolling windows reflect in-progress
+    generation, not just finished requests:
+      - throughput: new tokens per streamed chunk (via the tokenizer).
+      - acceptance: the running ratio tokens_so_far / steps_so_far, since each
+        streamed engine step emits (1 + accepted_drafts) tokens. A base
+        (no-spec-decode) request yields exactly 1.0 every step, so only ratios
+        above 1.0 are recorded — this keeps the base side showing "—" while
+        any spec-decode request that accepts a draft reports live.
     """
     max_tok = random.randint(LOAD_MIN_OUT_TOKENS, LOAD_MAX_OUT_TOKENS)
     payload = {
@@ -238,7 +248,7 @@ async def _dummy_request(side: str, client: httpx.AsyncClient, url: str) -> None
     try:
         accumulated = ""
         prev_tokens = 0
-        accept_len: float | None = None
+        step_count = 0  # one engine step per streamed content chunk
         async with client.stream("POST", f"{url}/v1/chat/completions", json=payload) as resp:
             async for line in resp.aiter_lines():
                 if not line.startswith("data: "):
@@ -255,6 +265,7 @@ async def _dummy_request(side: str, client: httpx.AsyncClient, url: str) -> None
                 if choices:
                     text = (choices[0].get("delta") or {}).get("content", "")
                     if text:
+                        step_count += 1  # each content chunk == one engine step
                         accumulated += text
                         if _tokenizer is not None:
                             cur = len(_tokenizer.encode(accumulated))
@@ -263,12 +274,20 @@ async def _dummy_request(side: str, client: httpx.AsyncClient, url: str) -> None
                         if cur > prev_tokens:
                             _record_dummy_tokens(side, cur - prev_tokens)
                             prev_tokens = cur
-                # Acceptance length arrives on the final metrics chunk.
-                metrics = data.get("metrics") or {}
-                spec = metrics.get("speculative_decoding")
-                if spec and spec.get("mean_acceptance_length") is not None:
-                    accept_len = float(spec["mean_acceptance_length"])
-        _record_dummy_accept(side, accept_len)
+                            # Record the running acceptance ratio live (one
+                            # sample per engine step) so the 5s window and the
+                            # chart track in-progress generation.
+                            #
+                            # A base (no spec-decode) request emits exactly one
+                            # token per step, so its ratio is always 1.0 — we
+                            # skip those so the base side keeps showing "—".
+                            # Any spec-decode request that accepts at least one
+                            # draft pushes the ratio above 1.0, which is when
+                            # we start recording.
+                            if step_count > 0:
+                                ratio = prev_tokens / step_count
+                                if ratio > 1.0:
+                                    _record_dummy_accept(side, ratio, time.monotonic())
     except httpx.HTTPError:
         pass
 
